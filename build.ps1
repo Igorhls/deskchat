@@ -36,7 +36,8 @@ if ((-not (Test-Path $ico) -or ((Get-Item $svg).LastWriteTime -gt (Get-Item $ico
 }
 
 $exeOut = Join-Path $dist "DeskChat.exe"
-$src = Join-Path $root "src\Program.cs"
+$srcProgram = Join-Path $root "src\Program.cs"
+$srcUpdater = Join-Path $root "src\Updater.cs"
 $manifest = Join-Path $root "src\app.manifest"
 
 Write-Host "Compilando DeskChat.exe..."
@@ -54,9 +55,12 @@ Write-Host "Compilando DeskChat.exe..."
     "/reference:System.Core.dll" `
     "/reference:System.Drawing.dll" `
     "/reference:System.Windows.Forms.dll" `
+    "/reference:System.IO.Compression.FileSystem.dll" `
+    "/reference:System.Web.Extensions.dll" `
     "/reference:$wv2Net\Microsoft.Web.WebView2.Core.dll" `
     "/reference:$wv2Net\Microsoft.Web.WebView2.WinForms.dll" `
-    "$src"
+    "$srcProgram" `
+    "$srcUpdater"
 
 if ($LASTEXITCODE -ne 0) {
     throw "Falha na compilacao (exit code $LASTEXITCODE)"

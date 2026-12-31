@@ -6,9 +6,16 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+
+[assembly: AssemblyTitle("DeskChat")]
+[assembly: AssemblyDescription("DeskChat - Cliente leve de mensageria")]
+[assembly: AssemblyProduct("DeskChat")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace DeskChat
 {
@@ -33,6 +40,10 @@ namespace DeskChat
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
 
+        [DllImport("psapi.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool EmptyWorkingSet(IntPtr hProcess);
+
         public static void EnableDarkTitleBar(IntPtr handle)
         {
             try
@@ -45,7 +56,19 @@ namespace DeskChat
             }
             catch
             {
-                // Ignora em versoes antigas do Windows
+            }
+        }
+
+        public static void TrimHostMemory()
+        {
+            try
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                EmptyWorkingSet(Process.GetCurrentProcess().Handle);
+            }
+            catch
+            {
             }
         }
     }
@@ -63,10 +86,15 @@ namespace DeskChat
         private WebView2 _webView;
         private NotifyIcon _trayIcon;
         private ToolStripMenuItem _privacyMenuItem;
+        private ToolStripMenuItem _updateMenuItem;
         private Icon _appIcon;
         private bool _reallyExiting = false;
         private bool _privacyNotifications = false;
         private bool _isLoaded = false;
+        private bool _checkingUpdate = false;
+        private bool _balloonForUpdate = false;
+        private UpdateInfo _pendingUpdate = null;
+        private DateTime _lastNotificationUtc = DateTime.MinValue;
 
         public MainForm()
         {
@@ -97,7 +125,6 @@ namespace DeskChat
             this.Load += OnFormLoad;
             this.FormClosing += OnFormClosing;
             this.ResizeEnd += OnWindowBoundsChanged;
-            this.LocationChanged += OnWindowBoundsChanged;
         }
 
         private Icon LoadEmbeddedIcon()
@@ -157,6 +184,9 @@ namespace DeskChat
                 }
             };
 
+            ToolStripMenuItem optimizeItem = new ToolStripMenuItem("Otimizar memória");
+            optimizeItem.Click += delegate { OptimizeMemoryNow(); };
+
             _privacyMenuItem = new ToolStripMenuItem("Ocultar prévia nas notificações");
             _privacyMenuItem.CheckOnClick = true;
             _privacyMenuItem.Checked = _privacyNotifications;
@@ -166,19 +196,21 @@ namespace DeskChat
                 SavePrefs();
             };
 
+            _updateMenuItem = new ToolStripMenuItem("Verificar atualizações (v" + Updater.CurrentVersionText + ")");
+            _updateMenuItem.Click += delegate { CheckUpdatesAsync(true); };
+
             ToolStripMenuItem exitItem = new ToolStripMenuItem("Sair");
             exitItem.Click += delegate
             {
-                _reallyExiting = true;
-                SaveWindowState();
-                _trayIcon.Visible = false;
-                Application.Exit();
+                ExitApplication();
             };
 
             menu.Items.Add(openItem);
             menu.Items.Add(reloadItem);
+            menu.Items.Add(optimizeItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(_privacyMenuItem);
+            menu.Items.Add(_updateMenuItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(exitItem);
 
@@ -203,7 +235,18 @@ namespace DeskChat
                 }
             };
 
-            _trayIcon.BalloonTipClicked += delegate { ShowAndFocus(); };
+            _trayIcon.BalloonTipClicked += delegate
+            {
+                if (_balloonForUpdate && _pendingUpdate != null)
+                {
+                    _balloonForUpdate = false;
+                    PromptAndInstallUpdate(_pendingUpdate);
+                }
+                else
+                {
+                    ShowAndFocus();
+                }
+            };
         }
 
         private void SetupWebView()
@@ -221,13 +264,20 @@ namespace DeskChat
 
             try
             {
-                CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions();
+                string browserArgs =
+                    "--js-flags=--optimize-for-size " +
+                    "--disable-background-networking " +
+                    "--disable-component-update " +
+                    "--disable-domain-reliability " +
+                    "--disable-sync " +
+                    "--metrics-recording-only";
+
+                CoreWebView2EnvironmentOptions options = new CoreWebView2EnvironmentOptions(browserArgs);
                 CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, _webViewDataDir, options);
                 await _webView.EnsureCoreWebView2Async(env);
 
                 CoreWebView2 core = _webView.CoreWebView2;
 
-                // Garante User-Agent de navegador desktop limpo e moderno
                 string ua = core.Settings.UserAgent;
                 if (!string.IsNullOrEmpty(ua))
                 {
@@ -247,7 +297,7 @@ namespace DeskChat
                 core.DocumentTitleChanged += OnDocumentTitleChanged;
                 core.WebMessageReceived += OnWebMessageReceived;
 
-                // Ponte leve para notificacoes nativas confiaveis no Windows
+                // Ponte leve e compativel para notificacoes nativas no Windows
                 string notifyBridgeScript =
                     "(function() {\n" +
                     "  try {\n" +
@@ -255,14 +305,21 @@ namespace DeskChat
                     "      options = options || {};\n" +
                     "      this.title = title || '';\n" +
                     "      this.body = options.body || '';\n" +
+                    "      this.tag = options.tag || '';\n" +
+                    "      this.silent = !!options.silent;\n" +
                     "      this.onclick = null;\n" +
                     "      this.onclose = null;\n" +
+                    "      this.onerror = null;\n" +
+                    "      this.onshow = null;\n" +
                     "      this.close = function() {};\n" +
-                    "      if (window.chrome && window.chrome.webview) {\n" +
+                    "      this.addEventListener = function() {};\n" +
+                    "      this.removeEventListener = function() {};\n" +
+                    "      if (!this.silent && window.chrome && window.chrome.webview) {\n" +
                     "        window.chrome.webview.postMessage('NOTIFY||' + this.title + '||' + this.body);\n" +
                     "      }\n" +
                     "    };\n" +
                     "    NativeNotif.permission = 'granted';\n" +
+                    "    NativeNotif.maxActions = 0;\n" +
                     "    NativeNotif.requestPermission = function(cb) {\n" +
                     "      if (typeof cb === 'function') { try { cb('granted'); } catch (e) {} }\n" +
                     "      return Promise.resolve('granted');\n" +
@@ -278,6 +335,9 @@ namespace DeskChat
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(notifyBridgeScript);
 
                 core.Navigate(TargetUrl);
+
+                // Verificacao silenciosa de atualizacao 15s apos iniciar
+                ScheduleSilentUpdateCheck();
             }
             catch (Exception ex)
             {
@@ -287,6 +347,143 @@ namespace DeskChat
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error
                 );
+            }
+        }
+
+        private async void ScheduleSilentUpdateCheck()
+        {
+            try
+            {
+                await Task.Delay(15000);
+                if (!this.IsDisposed && !_reallyExiting)
+                {
+                    CheckUpdatesAsync(false);
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        private async void CheckUpdatesAsync(bool interactive)
+        {
+            if (_checkingUpdate)
+            {
+                return;
+            }
+
+            if (interactive && _pendingUpdate != null)
+            {
+                PromptAndInstallUpdate(_pendingUpdate);
+                return;
+            }
+
+            _checkingUpdate = true;
+            try
+            {
+                UpdateInfo update = await Updater.CheckForUpdateAsync();
+                if (update != null)
+                {
+                    _pendingUpdate = update;
+                    _updateMenuItem.Text = "Atualizar para " + update.TagName + " disponível!";
+                    _updateMenuItem.Font = new Font(_updateMenuItem.Font, FontStyle.Bold);
+
+                    if (interactive)
+                    {
+                        PromptAndInstallUpdate(update);
+                    }
+                    else
+                    {
+                        _balloonForUpdate = true;
+                        _trayIcon.ShowBalloonTip(
+                            6000,
+                            AppName + " — Atualização disponível",
+                            "A versão " + update.TagName + " está disponível. Clique aqui para atualizar.",
+                            ToolTipIcon.Info
+                        );
+                    }
+                }
+                else if (interactive)
+                {
+                    MessageBox.Show(
+                        "Você já está usando a versão mais recente do " + AppName + " (v" + Updater.CurrentVersionText + ").",
+                        AppName,
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information
+                    );
+                }
+            }
+            catch (Exception ex)
+            {
+                if (interactive)
+                {
+                    MessageBox.Show(
+                        "Não foi possível verificar atualizações agora:\n\n" + ex.Message,
+                        AppName,
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning
+                    );
+                }
+            }
+            finally
+            {
+                _checkingUpdate = false;
+            }
+        }
+
+        private async void PromptAndInstallUpdate(UpdateInfo update)
+        {
+            DialogResult res = MessageBox.Show(
+                "Nova versão disponível: " + update.TagName + " (atual: v" + Updater.CurrentVersionText + ").\n\n" +
+                "Deseja baixar e instalar a atualização agora? O " + AppName + " será reiniciado automaticamente sem perder seu login.",
+                AppName + " — Atualização",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Information
+            );
+
+            if (res != DialogResult.Yes)
+            {
+                return;
+            }
+
+            _updateMenuItem.Enabled = false;
+            _updateMenuItem.Text = "Baixando " + update.TagName + "...";
+
+            try
+            {
+                await Updater.DownloadAndLaunchUpdaterAsync(update);
+                ExitApplication();
+            }
+            catch (Exception ex)
+            {
+                _updateMenuItem.Enabled = true;
+                _updateMenuItem.Text = "Atualizar para " + update.TagName + " disponível!";
+                MessageBox.Show(
+                    "Falha ao baixar/aplicar a atualização:\n\n" + ex.Message,
+                    AppName,
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error
+                );
+            }
+        }
+
+        private async void OptimizeMemoryNow()
+        {
+            try
+            {
+                SetLowMemoryMode(true);
+                NativeMethods.TrimHostMemory();
+                if (this.Visible && this.WindowState != FormWindowState.Minimized)
+                {
+                    await Task.Delay(1500);
+                    if (this.Visible && !this.IsDisposed)
+                    {
+                        SetLowMemoryMode(false);
+                    }
+                }
+            }
+            catch
+            {
             }
         }
 
@@ -394,6 +591,14 @@ namespace DeskChat
                     return;
                 }
 
+                // Throttle de 1.2s para evitar travamento em rajadas de notificacoes ao reconectar
+                DateTime now = DateTime.UtcNow;
+                if ((now - _lastNotificationUtc).TotalMilliseconds < 1200)
+                {
+                    return;
+                }
+                _lastNotificationUtc = now;
+
                 string[] parts = msg.Split(new string[] { "||" }, 3, StringSplitOptions.None);
                 string title = parts.Length > 1 ? parts[1] : AppName;
                 string body = parts.Length > 2 ? parts[2] : "Nova mensagem";
@@ -409,6 +614,7 @@ namespace DeskChat
                     if (string.IsNullOrWhiteSpace(body)) body = "Nova mensagem";
                 }
 
+                _balloonForUpdate = false;
                 _trayIcon.ShowBalloonTip(4000, title, body, ToolTipIcon.None);
             }
             catch
@@ -459,6 +665,7 @@ namespace DeskChat
             SaveWindowState();
             this.Hide();
             SetLowMemoryMode(true);
+            NativeMethods.TrimHostMemory();
         }
 
         private void SetLowMemoryMode(bool low)
@@ -475,6 +682,17 @@ namespace DeskChat
             catch
             {
             }
+        }
+
+        private void ExitApplication()
+        {
+            _reallyExiting = true;
+            SaveWindowState();
+            if (_trayIcon != null)
+            {
+                _trayIcon.Visible = false;
+            }
+            Application.Exit();
         }
 
         private void OnFormClosing(object sender, FormClosingEventArgs e)

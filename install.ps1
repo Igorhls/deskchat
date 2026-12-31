@@ -77,11 +77,15 @@ if (-not $NoDesktopShortcut) {
 }
 
 # Registra no painel Aplicativos Instalados do Windows (escopo do usuario, sem admin)
+$fileVer = (Get-Item $exePath).VersionInfo.FileVersion
+if ($fileVer -match '^(\d+\.\d+\.\d+)\.0$') { $fileVer = $matches[1] }
+if (-not $fileVer) { $fileVer = "1.1.0" }
+
 $regPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DeskChat"
 New-Item -Path $regPath -Force | Out-Null
 Set-ItemProperty -Path $regPath -Name "DisplayName" -Value "DeskChat"
 Set-ItemProperty -Path $regPath -Name "DisplayIcon" -Value "$exePath,0"
-Set-ItemProperty -Path $regPath -Name "DisplayVersion" -Value "1.0.0"
+Set-ItemProperty -Path $regPath -Name "DisplayVersion" -Value $fileVer
 Set-ItemProperty -Path $regPath -Name "Publisher" -Value "Igorhls"
 Set-ItemProperty -Path $regPath -Name "InstallLocation" -Value $installDir
 Set-ItemProperty -Path $regPath -Name "UninstallString" -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$installDir\uninstall.ps1`""
