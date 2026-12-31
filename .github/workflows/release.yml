@@ -1,0 +1,62 @@
+name: Build & Release DeskChat
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build DeskChat.exe
+        shell: pwsh
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+      - name: Package release zip
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0,7))" }
+          $stage = Join-Path $env:RUNNER_TEMP "DeskChat-stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+
+          Copy-Item "dist\*" $stage -Force
+          Copy-Item "install.ps1" $stage -Force
+          Copy-Item "uninstall.ps1" $stage -Force
+          Copy-Item "README.md" $stage -Force
+
+          $zipName = "DeskChat-$tag-win-x64.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zipName -Force
+          Write-Output "ZIP_NAME=$zipName" >> $env:GITHUB_ENV
+          Write-Output "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DeskChat-win-x64
+          path: ${{ env.ZIP_NAME }}
+
+      - name: Create or update GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = $env:RELEASE_TAG
+          $zip = $env:ZIP_NAME
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber
+          } else {
+            gh release create $tag $zip `
+              --title "DeskChat $tag" `
+              --generate-notes
+          }

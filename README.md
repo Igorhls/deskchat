@@ -33,10 +33,26 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 
 O script baixa automaticamente a versão estável mais recente do pacote oficial `Microsoft.Web.WebView2` no NuGet (em `lib\webview2\`) e gera o executável em `dist\DeskChat.exe` acompanhado das 3 DLLs necessárias do WebView2.
 
+## Instalação local (sem permissão de administrador)
+
+Após compilar (ou baixar e extrair o `.zip` em **Releases**), execute:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+Isso instala o app em `%LOCALAPPDATA%\Programs\DeskChat`, cria atalhos no **Menu Iniciar** e na **Área de Trabalho** e registra o aplicativo em **Configurações → Aplicativos Instalados** (para desinstalar, use o painel do Windows ou execute `uninstall.ps1`).
+
+## Releases automáticas (GitHub Actions)
+
+O workflow `.github/workflows/release.yml` compila e empacota automaticamente o `DeskChat-<tag>-win-x64.zip` sempre que uma tag `v*` é enviada (ex.: `git tag v1.0.0 && git push origin v1.0.0`), criando a Release no GitHub com o `.zip` pronto para download.
+
 ## Estrutura do projeto
 
 ```text
 deskchat/
+├── .github/workflows/
+│   └── release.yml         # Build e publicação automática em Releases
 ├── assets/
 │   ├── deskchat.svg        # Ícone vetorial fonte
 │   ├── deskchat_256.png    # Prévia PNG 256x256
@@ -45,5 +61,7 @@ deskchat/
 ├── src/
 │   ├── Program.cs          # Código-fonte C# (WinForms + WebView2)
 │   └── app.manifest        # Manifesto High-DPI PerMonitorV2
-└── build.ps1               # Script de build (baixa SDK + compila)
+├── build.ps1               # Script de build (baixa SDK + compila)
+├── install.ps1             # Instalador local (Menu Iniciar, Desktop, Apps)
+└── uninstall.ps1           # Desinstalador local
 ```
