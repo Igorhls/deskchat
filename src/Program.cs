@@ -14,8 +14,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("DeskChat")]
 [assembly: AssemblyDescription("DeskChat - Cliente leve de mensageria")]
 [assembly: AssemblyProduct("DeskChat")]
-[assembly: AssemblyVersion("1.1.0.0")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
 namespace DeskChat
 {
@@ -265,6 +265,8 @@ namespace DeskChat
             try
             {
                 string browserArgs =
+                    "--auto-accept-camera-and-microphone-capture " +
+                    "--autoplay-policy=no-user-gesture-required " +
                     "--js-flags=--optimize-for-size " +
                     "--disable-background-networking " +
                     "--disable-component-update " +
@@ -279,19 +281,24 @@ namespace DeskChat
                 CoreWebView2 core = _webView.CoreWebView2;
 
                 string ua = core.Settings.UserAgent;
-                if (!string.IsNullOrEmpty(ua))
+                if (!string.IsNullOrEmpty(ua) && ua.IndexOf("WebView", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     ua = ua.Replace("WebView", "").Trim();
                     core.Settings.UserAgent = ua;
                 }
 
+                core.IsMuted = false;
                 core.Settings.AreDefaultContextMenusEnabled = true;
                 core.Settings.AreBrowserAcceleratorKeysEnabled = true;
                 core.Settings.IsStatusBarEnabled = false;
                 core.Settings.IsZoomControlEnabled = true;
                 core.Settings.AreDevToolsEnabled = false;
 
+                // Pre-concede permissoes de midia e comunicacao no perfil antes de carregar o WhatsApp Web
+                await GrantProfilePermissionsAsync(core.Profile, "https://web.whatsapp.com");
+
                 core.PermissionRequested += OnPermissionRequested;
+                core.FrameCreated += OnFrameCreated;
                 core.NewWindowRequested += OnNewWindowRequested;
                 core.NavigationStarting += OnNavigationStarting;
                 core.DocumentTitleChanged += OnDocumentTitleChanged;
@@ -487,19 +494,81 @@ namespace DeskChat
             }
         }
 
+        private static async Task GrantProfilePermissionsAsync(CoreWebView2Profile profile, string origin)
+        {
+            if (profile == null) return;
+
+            CoreWebView2PermissionKind[] kinds = new CoreWebView2PermissionKind[]
+            {
+                CoreWebView2PermissionKind.Microphone,
+                CoreWebView2PermissionKind.Camera,
+                CoreWebView2PermissionKind.Notifications,
+                CoreWebView2PermissionKind.ClipboardRead,
+                CoreWebView2PermissionKind.Autoplay,
+                CoreWebView2PermissionKind.MultipleAutomaticDownloads,
+                CoreWebView2PermissionKind.PersistentStorage,
+                CoreWebView2PermissionKind.WindowManagement
+            };
+
+            foreach (CoreWebView2PermissionKind kind in kinds)
+            {
+                try
+                {
+                    await profile.SetPermissionStateAsync(kind, origin, CoreWebView2PermissionState.Allow);
+                }
+                catch
+                {
+                }
+            }
+        }
+
+        private void OnFrameCreated(object sender, CoreWebView2FrameCreatedEventArgs e)
+        {
+            try
+            {
+                if (e.Frame != null)
+                {
+                    e.Frame.PermissionRequested += OnPermissionRequested;
+                    e.Frame.FrameCreated += OnFrameCreated;
+                }
+            }
+            catch
+            {
+            }
+        }
+
         private void OnPermissionRequested(object sender, CoreWebView2PermissionRequestedEventArgs e)
         {
             try
             {
-                Uri uri;
-                if (Uri.TryCreate(e.Uri, UriKind.Absolute, out uri) && IsAllowedHost(uri.Host))
+                bool allowedOrigin = false;
+                if (string.IsNullOrEmpty(e.Uri) || e.Uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase))
+                {
+                    allowedOrigin = true;
+                }
+                else
+                {
+                    Uri uri;
+                    if (Uri.TryCreate(e.Uri, UriKind.Absolute, out uri) && IsAllowedHost(uri.Host))
+                    {
+                        allowedOrigin = true;
+                    }
+                }
+
+                if (allowedOrigin)
                 {
                     if (e.PermissionKind == CoreWebView2PermissionKind.Notifications ||
                         e.PermissionKind == CoreWebView2PermissionKind.Microphone ||
                         e.PermissionKind == CoreWebView2PermissionKind.Camera ||
-                        e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead)
+                        e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead ||
+                        e.PermissionKind == CoreWebView2PermissionKind.Autoplay ||
+                        e.PermissionKind == CoreWebView2PermissionKind.MultipleAutomaticDownloads ||
+                        e.PermissionKind == CoreWebView2PermissionKind.PersistentStorage ||
+                        e.PermissionKind == CoreWebView2PermissionKind.WindowManagement)
                     {
                         e.State = CoreWebView2PermissionState.Allow;
+                        e.SavesInProfile = true;
+                        e.Handled = true;
                         return;
                     }
                 }

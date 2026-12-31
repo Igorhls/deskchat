@@ -22,7 +22,7 @@ namespace DeskChat
 
     internal static class Updater
     {
-        public const string CurrentVersionText = "1.1.0";
+        public const string CurrentVersionText = "1.1.1";
         private const string LatestReleaseApiUrl = "https://api.github.com/repos/Igorhls/deskchat/releases/latest";
 
         public static Version CurrentVersion
