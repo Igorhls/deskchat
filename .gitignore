@@ -1,0 +1,11 @@
+# Build outputs & downloaded SDK
+dist/
+lib/
+assets/_tmp_icons/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.user
+*.suo
+.vs/

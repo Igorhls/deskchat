@@ -1,1 +1,49 @@
-# deskchat
+# DeskChat
+
+<p align="center">
+  <img src="assets/deskchat_256.png" alt="DeskChat Icon" width="128" height="128" />
+</p>
+
+Wrapper desktop leve, nativo para Windows (C# + WebView2), focado em rodar o WhatsApp Web de forma discreta em ambiente corporativo — sem bugs de janela do PWA do Edge, sem Electron e sem exigir instalação de Rust ou Visual Studio para compilar.
+
+## Recursos
+
+- **Visual corporativo discreto:** ícone SVG/ICO próprio com fundo transparente e título fixo `DeskChat` (ou `DeskChat (N)` quando há mensagens não lidas).
+- **Janela nativa do Windows:** barra de título escura (Windows 10/11), suporte a High-DPI (`PerMonitorV2`) e fundo escuro `#111B21` durante o carregamento.
+- **Bandeja do sistema (System Tray):** clicar no `X` minimiza para o tray mantendo a sessão conectada e reduzindo o alvo de memória do WebView2 (`MemoryUsageTargetLevel.Low`).
+- **Modo privacidade nas notificações:** opção no menu da bandeja (**Ocultar prévia nas notificações**) para exibir apenas aviso genérico sem expor remetente ou conteúdo da mensagem.
+- **Instância única:** abrir o executável novamente restaura e foca a janela já aberta.
+- **Persistência de janela e sessão:** lembra posição, tamanho, monitor (`%LOCALAPPDATA%\DeskChat\window-state.txt`) e dados de login (`%LOCALAPPDATA%\DeskChat\WebView2Data`).
+- **Links externos no navegador padrão:** links clicados nas conversas abrem diretamente no seu navegador padrão.
+
+## Pré-requisitos
+
+- **Windows 10 ou Windows 11 (x64)**
+- **Microsoft Edge WebView2 Runtime** (já vem pré-instalado no Windows 10/11)
+- Compilador `csc.exe` do **.NET Framework 4.x** (já nativo no Windows)
+- *(Opcional)* **Node.js** apenas se você editar `assets/deskchat.svg` e quiser regerar o `assets/deskchat.ico` automaticamente.
+
+## Como compilar
+
+Clone o repositório e execute o script de build:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+O script baixa automaticamente a versão estável mais recente do pacote oficial `Microsoft.Web.WebView2` no NuGet (em `lib\webview2\`) e gera o executável em `dist\DeskChat.exe` acompanhado das 3 DLLs necessárias do WebView2.
+
+## Estrutura do projeto
+
+```text
+deskchat/
+├── assets/
+│   ├── deskchat.svg        # Ícone vetorial fonte
+│   ├── deskchat_256.png    # Prévia PNG 256x256
+│   ├── deskchat.ico        # Ícone multi-resolução (16 a 256 px)
+│   └── build-icon.js       # Conversor SVG -> ICO via Edge headless
+├── src/
+│   ├── Program.cs          # Código-fonte C# (WinForms + WebView2)
+│   └── app.manifest        # Manifesto High-DPI PerMonitorV2
+└── build.ps1               # Script de build (baixa SDK + compila)
+```
