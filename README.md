@@ -4,11 +4,11 @@
   <img src="assets/deskchat_256.png" alt="DeskChat Icon" width="128" height="128" />
 </p>
 
-Wrapper desktop leve, nativo para Windows (C# + WebView2), focado em rodar o WhatsApp Web de forma discreta em ambiente corporativo — sem bugs de janela do PWA do Edge, sem Electron e sem exigir instalação de Rust ou Visual Studio para compilar.
+Wrapper desktop leve, nativo para Windows (C# + WebView2), focado em rodar o WhatsApp Web de forma mais discreta — sem bugs de janela do PWA do Edge, sem Electron e sem exigir instalação de Rust ou Visual Studio para compilar.
 
 ## Recursos
 
-- **Visual corporativo discreto:** ícone SVG/ICO próprio com fundo transparente e título fixo `DeskChat` (ou `DeskChat (N)` quando há mensagens não lidas).
+- **Visual mais discreto:** ícone SVG/ICO próprio com fundo transparente e título fixo `DeskChat` (ou `DeskChat (N)` quando há mensagens não lidas).
 - **Janela nativa do Windows:** barra de título escura (Windows 10/11), suporte a High-DPI (`PerMonitorV2`) e fundo escuro `#111B21` durante o carregamento.
 - **Bandeja do sistema (System Tray):** clicar no `X` minimiza para o tray mantendo a sessão conectada e reduzindo o alvo de memória do WebView2 (`MemoryUsageTargetLevel.Low`).
 - **Modo privacidade nas notificações:** opção no menu da bandeja (**Ocultar prévia nas notificações**) para exibir apenas aviso genérico sem expor remetente ou conteúdo da mensagem.

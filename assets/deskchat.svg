@@ -18,7 +18,7 @@
     </filter>
   </defs>
 
-  <!-- Squircle corporativo com fundo transparente ao redor -->
+  <!-- Squircle minimalista com fundo transparente ao redor -->
   <rect x="14" y="14" width="228" height="228" rx="56" fill="url(#bg)"/>
   <rect x="16" y="16" width="224" height="224" rx="54" fill="none" stroke="#64748B" stroke-opacity="0.28" stroke-width="3"/>
 

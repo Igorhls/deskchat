@@ -363,7 +363,7 @@ namespace DeskChat
             }
 
             string rawTitle = _webView.CoreWebView2.DocumentTitle ?? "";
-            // Mantem titulo corporativo discreto: extrai apenas contagem de nao lidas ex: "(3)"
+            // Mantem titulo discreto: extrai apenas contagem de nao lidas ex: "(3)"
             Match m = Regex.Match(rawTitle, @"\((\d+)\)");
             if (m.Success)
             {
